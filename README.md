@@ -374,13 +374,20 @@ def get(self, tx_id: str) -> Transaction | None: ...
 |---|---|
 | 출력 테이블 정렬 | 외부 라이브러리 없이 한글 폭(2칸)을 계산해 표를 맞춥니다. (`formatter.py`) |
 | 저장 원자성 강화 | 수정, 삭제, 가져오기, 카테고리와 예산 저장은 임시 파일(`.tmp`)에 먼저 쓰고 `os.replace`로 한 번에 교체합니다. 중간에 중단되어도 원본이 보존됩니다. (`repository.py`의 `atomic_write`) |
-
 | 백업 | `backup` 명령으로 저장 파일 3개를 시각이 붙은 zip 하나로 묶습니다. (`backup.py`) |
 | 반복 거래 | 매월 반복되는 거래를 규칙으로 저장하고 월별로 적용합니다. 말일 보정과 중복 적용 방지를 포함합니다. (`recurring.py`) |
 
+### 저장 원자성 강화
+
 ![원자적 저장](capture/10_atomic_write.png)
 
-백업과 반복 거래의 실행 화면은 위 "2. 사용 예시"에 있습니다.
+### 백업
+
+![백업](capture/12_backup.png)
+
+### 반복 거래
+
+![반복 거래](capture/13_recurring.png)
 
 ## 10. 알려진 한계
 
