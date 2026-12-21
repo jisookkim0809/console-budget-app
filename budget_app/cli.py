@@ -4,8 +4,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from budget_app.backup import create_backup
 from budget_app.decorators import handle_errors, log_execution
 from budget_app.formatter import format_summary, format_table
+from budget_app.recurring import RecurringService, parse_day
 from budget_app.services import (
     BudgetService,
     CategoryService,
@@ -102,6 +104,29 @@ def build_parser() -> argparse.ArgumentParser:
     import_cmd.add_argument(
         "-from", "--from", dest="source", required=True, help="가져올 CSV 파일"
     )
+
+    recurring = commands.add_parser("recurring", add_help=False, help="반복 거래 관리")
+    add_help(recurring)
+    recurring_actions = recurring.add_subparsers(dest="recurring_action", required=True)
+
+    rec_add = recurring_actions.add_parser("add", add_help=False, help="규칙 추가")
+    add_help(rec_add)
+
+    rec_list = recurring_actions.add_parser("list", add_help=False, help="규칙 목록")
+    add_help(rec_list)
+
+    rec_remove = recurring_actions.add_parser("remove", add_help=False, help="규칙 삭제")
+    add_help(rec_remove)
+    rec_remove.add_argument("-id", "--id", dest="rule_id", required=True, help="규칙 id")
+
+    rec_apply = recurring_actions.add_parser(
+        "apply", add_help=False, help="월별 거래 생성"
+    )
+    add_help(rec_apply)
+    rec_apply.add_argument("-month", "--month", help="YYYY-MM (기본: 이번 달)")
+
+    backup = commands.add_parser("backup", add_help=False, help="데이터 백업 (zip)")
+    add_help(backup)
     return parser
 
 
@@ -266,6 +291,63 @@ def handle_import(args: argparse.Namespace) -> None:
         print(f"  ... 외 {len(result.errors) - 10}건")
 
 
+@log_execution
+def handle_recurring(args: argparse.Namespace) -> None:
+    service = RecurringService(args.data_dir)
+    action = args.recurring_action
+
+    if action == "add":
+        names = service.transactions.categories.load()
+
+        def parse_category(text: str) -> str:
+            if text not in names:
+                raise ValueError(
+                    f"등록되지 않은 카테고리입니다. 사용 가능: {', '.join(names)}"
+                )
+            return text
+
+        day = ask("매월 며칠(1-31): ", parse_day)
+        type_ = ask("타입(income/expense): ", parse_type)
+        category = ask("카테고리: ", parse_category)
+        amount = ask("금액(양수): ", parse_amount)
+        memo = input("메모(선택): ").strip()
+        tags = ask("태그(쉼표로 구분, 없으면 엔터): ", parse_tags)
+        rule = service.add(day, type_, category, amount, memo, tags)
+        print(f"[저장 완료] id={rule.id} (매월 {rule.day}일)")
+    elif action == "list":
+        rules = service.rules()
+        if not rules:
+            print("[안내] 등록된 반복 규칙이 없습니다. recurring add로 추가하세요.")
+            return
+        for r in rules:
+            print(
+                f"{r.id} | 매월 {r.day:>2}일 | {r.type} | {r.category} "
+                f"| {r.amount:,}원 | {r.memo}"
+            )
+    elif action == "remove":
+        rule = service.remove(args.rule_id)
+        print(f"[삭제 완료] id={rule.id}")
+    else:
+        month = (
+            parse_month(args.month) if args.month else datetime.now().strftime("%Y-%m")
+        )
+        result = service.apply(month)
+        if result.created:
+            print(format_table(result.created))
+        print(
+            f"[완료] {month} 적용: created={len(result.created)}, "
+            f"skipped={len(result.skipped)}"
+        )
+        for message in result.skipped:
+            print(f"  - {message}")
+
+
+@log_execution
+def handle_backup(args: argparse.Namespace) -> None:
+    path = create_backup(args.data_dir)
+    print(f"[백업 완료] {path}")
+
+
 @handle_errors
 def run() -> int:
     args = build_parser().parse_args()
@@ -287,6 +369,10 @@ def run() -> int:
         handle_summary(args)
     elif args.command == "export":
         handle_export(args)
+    elif args.command == "recurring":
+        handle_recurring(args)
+    elif args.command == "backup":
+        handle_backup(args)
     else:
         handle_import(args)
     return 0

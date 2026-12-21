@@ -8,8 +8,8 @@
 |---|---|
 | 언어 | Python 3.10 이상 (작성 환경: Windows, Python 3.15.2) |
 | 외부 라이브러리 | 없음 (표준 라이브러리만 사용) |
-| 저장 방식 | JSONL 파일 3개 (`data/` 폴더) |
-| 구조 | 모델, 저장소, 서비스, CLI 계층으로 분리한 9개 모듈 |
+| 저장 방식 | JSONL 파일 4개 (`data/` 폴더), 백업은 zip 파일 |
+| 구조 | 모델, 저장소, 서비스, CLI 계층으로 분리한 11개 모듈 |
 | 적용한 기법 | 제너레이터 스트리밍, 데코레이터, 타입 힌트, 임시 파일을 이용한 안전한 저장 |
 
 ## 빠른 시작
@@ -35,11 +35,11 @@ python -m budget_app list
 | 구분 | 내용 |
 |---|---|
 | 만든 것 | 터미널에서 수입과 지출을 기록하고 조회, 검색, 요약하는 가계부 |
-| 명령 | 거래 추가, 목록, 검색, 수정, 삭제, 월별 요약, 예산, 카테고리, CSV 가져오기와 내보내기 (총 10개 기능) |
+| 명령 | 거래 추가, 목록, 검색, 수정, 삭제, 월별 요약, 예산, 카테고리, CSV 가져오기와 내보내기, 백업, 반복 거래 (총 12개 기능) |
 | 데이터 | 프로그램을 껐다 켜도 남도록 파일(`data/*.jsonl`)에 저장 |
 | 기본 데이터 | 12월 거래 5건, 11월 거래 4건 (총 9건)으로 동작을 확인 |
-| 모듈 | 역할별로 나눈 9개 모듈 (아래 구조 참고) |
-| 스크린샷 | 실제 실행 결과 16장을 `capture/` 폴더에 보관 |
+| 모듈 | 역할별로 나눈 11개 모듈 (아래 구조 참고) |
+| 스크린샷 | 실제 실행 결과 18장을 `capture/` 폴더에 보관 |
 
 ### 기능별 구현 내용
 
@@ -55,6 +55,8 @@ python -m budget_app list
 | 카테고리 (`category`) | 추가, 목록, 삭제를 지원합니다. 처음 실행하면 기본 카테고리 5개를 자동으로 만들고, 거래에서 쓰고 있는 카테고리는 삭제하지 못하게 막습니다. | `repository.py`의 `CategoryStore`, `services.py` |
 | 내보내기 (`export`) | 기간을 정해 CSV로 저장합니다. 엑셀에서 한글이 깨지지 않도록 UTF-8로 저장합니다. | `csv_io.py` |
 | 가져오기 (`import`) | CSV를 읽어 거래로 저장합니다. 잘못된 행은 건너뛰고, 몇 번째 행이 왜 틀렸는지 알려줍니다. 정상 행은 새 id를 받아 저장됩니다. | `csv_io.py`, `services.py` |
+| 백업 (`backup`) | 저장 파일 3개를 시각이 붙은 zip 파일 하나로 묶어 `backups/` 폴더에 저장합니다. 임시 파일에 먼저 만든 뒤 이름을 바꿔서, 중간에 멈춰도 깨진 zip이 남지 않습니다. | `backup.py` |
+| 반복 거래 (`recurring`) | 월세, 월급처럼 매달 같은 날 생기는 거래를 규칙으로 저장해 두고, `apply -month`로 그 달의 거래를 한 번에 만듭니다. 31일 규칙은 2월에 말일(28일 또는 29일)로 맞추고, 같은 달에 다시 적용해도 중복 생성하지 않습니다. | `recurring.py`, `cli.py` |
 | 오류 처리 | 어떤 오류든 화면에는 `[오류] 원인`과 `[힌트] 해결 방법`만 나오고, 종료 코드는 정상 0, 오류 1입니다. | `decorators.py`의 `@handle_errors` |
 | 실행 기록 | 어떤 명령을 실행했는지, 성공했는지, 걸린 시간이 얼마인지 `data/app.log`에 남깁니다. | `decorators.py`의 `@log_execution` |
 
@@ -76,6 +78,9 @@ python -m budget_app list
 | 예산 초과 | 경고와 초과 금액이 출력됨 |
 | CSV 가져오기 (정상 4행, 오류 2행) | 정상 4건만 저장되고 오류 행의 번호와 이유가 출력됨 |
 | 같은 CSV를 두 번 가져오기 | 중복 저장됨을 확인하고, 중복 거래는 `delete`로 정리함 (알려진 한계 참고) |
+| 백업 | 실행할 때마다 시각이 다른 zip 파일이 새로 생기고, 이전 백업은 그대로 남음 |
+| 반복 거래 (31일 규칙을 2027-02에 적용) | 거래 날짜가 2027-02-28로 들어감 |
+| 같은 달에 반복 거래를 두 번 적용 | 두 번째는 `created=0, skipped=2`로 중복 생성을 막음 |
 | 종료 코드 | 정상 0, 오류 1 |
 
 
@@ -95,8 +100,8 @@ python -m budget_app list
 | 사용 중인 카테고리 삭제 시 처리 | 삭제를 막음 |
 | 데코레이터 1개 이상 적용 | `handle_errors`, `log_execution` |
 | 스택트레이스 대신 원인과 힌트, 종료 코드 | 정상 0, 오류 1 |
-| 모듈 3개 이상 | 9개 모듈 |
-| 보너스 | 표 정렬, 저장 원자성 강화 |
+| 모듈 3개 이상 | 11개 모듈 |
+| 보너스 | 표 정렬, 저장 원자성 강화, 백업, 반복 거래 (4개 모두 구현) |
 
 ## 1. 명령 목록
 
@@ -113,6 +118,11 @@ python -m budget_app list
 | `category` | 대화형 | `add`, `list`, `remove` |
 | `export` | 옵션 | `-out 파일.csv`와 (`-month` 또는 `-from/-to`) 필수 |
 | `import` | 옵션 | `-from 파일.csv` |
+| `backup` | 없음 | 저장 파일 3개를 zip으로 백업 (`backups/backup_날짜_시각.zip`) |
+| `recurring add` | 대화형 | 반복 규칙 추가 (매월 며칠, 타입, 카테고리, 금액, 메모, 태그) |
+| `recurring list` | 없음 | 반복 규칙 목록 |
+| `recurring remove` | 옵션 | `-id RC-000001` |
+| `recurring apply` | 옵션 | `-month YYYY-MM` (기본: 이번 달). 규칙대로 그 달의 거래 생성 |
 
 공통 옵션으로 `-data-dir 폴더명`을 주면 저장 폴더를 바꿀 수 있습니다. (기본 `./data`)
 
@@ -201,6 +211,34 @@ python -m budget_app import -from import.csv
 ![내보내기](capture/11_export.png)
 ![가져오기](capture/11_import.png)
 
+### 반복 거래
+
+월세와 월급처럼 매달 반복되는 거래를 규칙으로 저장하고, 월별로 한 번에 거래로 만듭니다.
+
+```
+python -m budget_app recurring add
+python -m budget_app recurring list
+python -m budget_app recurring apply -month 2027-02
+python -m budget_app recurring remove -id RC-000001
+```
+
+- `add`는 매월 며칠, 타입, 카테고리, 금액, 메모, 태그를 차례로 묻습니다.
+- 31일 규칙을 2월에 적용하면 그 달의 마지막 날(2027-02-28)로 들어갑니다.
+- 만들어진 거래에는 규칙 번호(`RC-000001`)가 태그로 붙고, 이 태그로 같은 달의 중복 적용을 막습니다.
+- 아래 화면은 연습용 폴더(`-data-dir demo_data`)에서 실행한 결과입니다. 규칙 2개를 등록하고 2027-02를 두 번 적용했습니다.
+
+![반복 거래](capture/13_recurring.png)
+
+### 백업
+
+```
+python -m budget_app backup
+```
+
+`data/`의 저장 파일 3개를 `backups/backup_날짜_시각.zip` 하나로 묶습니다. 실행할 때마다 새 파일이 생기며 이전 백업은 덮어쓰지 않습니다.
+
+![백업](capture/12_backup.png)
+
 ## 3. 저장 파일 위치와 형식
 
 저장 형식은 JSONL(한 줄에 JSON 1건)이며, 모두 `data/` 폴더에 저장됩니다.
@@ -210,8 +248,9 @@ python -m budget_app import -from import.csv
 | `data/transactions.jsonl` | 거래 내역 | `{"id": "TX-000001", "type": "expense", "date": "2026-12-16", "amount": 15000, "category": "food", "memo": "점심", "tags": ["meal"]}` |
 | `data/categories.jsonl` | 카테고리 | `{"name": "food"}` |
 | `data/budgets.jsonl` | 월별 예산 | `{"month": "2026-12", "amount": 500000}` |
+| `data/recurring.jsonl` | 반복 거래 규칙 | `{"id": "RC-000001", "day": 31, "type": "expense", "category": "rent", "amount": 500000, "memo": "월세", "tags": []}` |
 
-부가 파일로 `data/app.log`(실행 로그)가 있습니다. 한 줄 형식은 `시각 | 명령 | ok 또는 error | 걸린 시간`입니다.
+백업 파일은 `data/`와 같은 위치의 `backups/` 폴더에 zip으로 저장됩니다. 부가 파일로 `data/app.log`(실행 로그)가 있습니다. 한 줄 형식은 `시각 | 명령 | ok 또는 error | 걸린 시간`입니다.
 
 ### 거래 필드
 
@@ -263,6 +302,7 @@ date,type,category,amount,memo,tags
 budget_project/
   README.md
   data/                    저장 파일 (자동 생성)
+  backups/                 백업 zip 파일 (backup 실행 시 생성)
   capture/                 README용 스크린샷
   budget_app/
     __main__.py            진입점
@@ -274,6 +314,8 @@ budget_project/
     formatter.py           출력 모양 (표, 요약)
     csv_io.py              CSV 읽기와 쓰기
     decorators.py          공통 기능 (오류 처리, 로그)
+    backup.py              데이터 백업 (zip)
+    recurring.py           반복 거래 규칙, 저장, 월별 적용
 ```
 
 | 계층 | 파일 | 책임 |
@@ -333,10 +375,17 @@ def get(self, tx_id: str) -> Transaction | None: ...
 | 출력 테이블 정렬 | 외부 라이브러리 없이 한글 폭(2칸)을 계산해 표를 맞춥니다. (`formatter.py`) |
 | 저장 원자성 강화 | 수정, 삭제, 가져오기, 카테고리와 예산 저장은 임시 파일(`.tmp`)에 먼저 쓰고 `os.replace`로 한 번에 교체합니다. 중간에 중단되어도 원본이 보존됩니다. (`repository.py`의 `atomic_write`) |
 
+| 백업 | `backup` 명령으로 저장 파일 3개를 시각이 붙은 zip 하나로 묶습니다. (`backup.py`) |
+| 반복 거래 | 매월 반복되는 거래를 규칙으로 저장하고 월별로 적용합니다. 말일 보정과 중복 적용 방지를 포함합니다. (`recurring.py`) |
+
 ![원자적 저장](capture/10_atomic_write.png)
+
+백업과 반복 거래의 실행 화면은 위 "2. 사용 예시"에 있습니다.
 
 ## 10. 알려진 한계
 
 - 한 사람이 한 번에 하나의 프로그램만 실행한다고 가정합니다. 동시 실행 시 파일 충돌을 막는 장치는 없습니다.
 - CSV 가져오기는 중복 거래를 검사하지 않습니다.
+- 백업을 되돌리는 복원 명령은 없습니다. 필요하면 zip을 풀어 `data/` 폴더에 직접 복사합니다.
+- 반복 거래는 자동으로 실행되지 않습니다. `recurring apply`를 직접 실행해야 거래가 생성됩니다.
 - 수정과 삭제는 파일 전체를 다시 쓰는 방식이라 거래 수에 비례해 시간이 걸립니다.
