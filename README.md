@@ -22,7 +22,6 @@ python -m budget_app add
 python -m budget_app list
 ```
 
-- Mac 또는 Linux에서는 `python` 대신 `python3`를 사용합니다.
 - 첫 실행 때 `data/` 폴더와 저장 파일이 자동으로 만들어집니다.
 
 ![도움말](capture/04_help.png)
