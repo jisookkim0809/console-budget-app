@@ -27,22 +27,58 @@ python -m budget_app list
 
 ![도움말](capture/04_help.png)
 
-## 평가자를 위한 5분 확인 순서
+## 구현한 내용
 
-아래 순서대로 실행하면 주요 기능을 모두 볼 수 있습니다.
+이 프로젝트에서 직접 설계하고 구현한 내용을 정리했습니다.
 
-| 순서 | 명령 | 확인할 내용 |
+### 한눈에 보기
+
+| 구분 | 내용 |
+|---|---|
+| 만든 것 | 터미널에서 수입과 지출을 기록하고 조회, 검색, 요약하는 가계부 |
+| 명령 | 거래 추가, 목록, 검색, 수정, 삭제, 월별 요약, 예산, 카테고리, CSV 가져오기와 내보내기 (총 10개 기능) |
+| 데이터 | 프로그램을 껐다 켜도 남도록 파일(`data/*.jsonl`)에 저장 |
+| 기본 데이터 | 12월 거래 5건, 11월 거래 4건 (총 9건)으로 동작을 확인 |
+| 모듈 | 역할별로 나눈 9개 모듈 (아래 구조 참고) |
+| 스크린샷 | 실제 실행 결과 16장을 `capture/` 폴더에 보관 |
+
+### 기능별 구현 내용
+
+| 기능 | 어떻게 동작하나 | 구현한 곳 |
 |---|---|---|
-| 1 | `python -m budget_app category list` | 기본 카테고리 5개가 자동 생성됨 |
-| 2 | `python -m budget_app add` | 날짜에 `2024-13-40`을 입력하면 오류와 힌트가 나오고 다시 묻는다 |
-| 3 | `python -m budget_app list -limit 5` | 최신순 표 (한글도 줄이 맞음) |
-| 4 | `python -m budget_app search -category food` | 조건 검색 |
-| 5 | `python -m budget_app budget set -month 2026-12 -amount 100000` | 예산 저장 |
-| 6 | `python -m budget_app summary -month 2026-12` | 수입, 지출, 잔액, 예산 사용률, 초과 경고, 지출 TOP 3 |
-| 7 | `python -m budget_app update -id TX-000001 -memo 수정` | 수정 (옵션 방식) |
-| 8 | `python -m budget_app delete -id TX-999999` | 없는 id는 오류 메시지로 처리 |
-| 9 | `python -m budget_app export -out out.csv -month 2026-12` | CSV 내보내기 |
-| 10 | `python -m budget_app list -limit 0` 다음 `echo %errorlevel%` (PowerShell은 `$LASTEXITCODE`) | 오류 시 종료 코드 1 |
+| 거래 추가 (`add`) | 날짜, 타입, 카테고리, 금액, 메모, 태그를 차례로 묻습니다. 잘못 입력하면 원인과 힌트를 보여주고 같은 항목을 다시 묻습니다. 금액은 `15,000`처럼 쉼표가 있어도 인식합니다. id는 `TX-000001`부터 자동으로 이어서 붙습니다. | `cli.py`, `validators.py`, `services.py` |
+| 목록 (`list`) | 최신 거래부터 표로 보여줍니다. 파일을 한 줄씩 흘려보내며 최신 N건만 기억하므로 거래가 많아도 메모리를 적게 씁니다. | `repository.py`의 `stream()`, `heapq.nlargest` |
+| 검색 (`search`) | 기간, 카테고리, 타입, 메모 키워드, 태그를 조합해 찾습니다. 조건을 여러 개 주면 모두 맞는 거래만 나옵니다. | `services.py`의 필터 제너레이터 |
+| 수정 (`update`) | 바꿀 항목만 옵션으로 주면 나머지는 그대로 둡니다. 없는 id는 오류 메시지로 안내합니다. | `services.py` (`dataclasses.replace`) |
+| 삭제 (`delete`) | 삭제 전에 `(y/N)` 확인을 묻습니다. `-yes`를 붙이면 묻지 않고 삭제합니다. | `cli.py`, `services.py` |
+| 월별 요약 (`summary`) | 수입 합계, 지출 합계, 잔액, 카테고리별 지출 TOP 3을 보여줍니다. 거래가 없는 달은 "데이터 없음"을 출력합니다. | `services.py`의 `SummaryService`, `formatter.py` |
+| 예산 (`budget`) | 월별 예산을 저장하고, 요약에서 사용률(%)을 막대로 보여줍니다. 예산을 넘으면 경고와 초과 금액을 출력합니다. | `repository.py`의 `BudgetStore`, `formatter.py` |
+| 카테고리 (`category`) | 추가, 목록, 삭제를 지원합니다. 처음 실행하면 기본 카테고리 5개를 자동으로 만들고, 거래에서 쓰고 있는 카테고리는 삭제하지 못하게 막습니다. | `repository.py`의 `CategoryStore`, `services.py` |
+| 내보내기 (`export`) | 기간을 정해 CSV로 저장합니다. 엑셀에서 한글이 깨지지 않도록 UTF-8로 저장합니다. | `csv_io.py` |
+| 가져오기 (`import`) | CSV를 읽어 거래로 저장합니다. 잘못된 행은 건너뛰고, 몇 번째 행이 왜 틀렸는지 알려줍니다. 정상 행은 새 id를 받아 저장됩니다. | `csv_io.py`, `services.py` |
+| 오류 처리 | 어떤 오류든 화면에는 `[오류] 원인`과 `[힌트] 해결 방법`만 나오고, 종료 코드는 정상 0, 오류 1입니다. | `decorators.py`의 `@handle_errors` |
+| 실행 기록 | 어떤 명령을 실행했는지, 성공했는지, 걸린 시간이 얼마인지 `data/app.log`에 남깁니다. | `decorators.py`의 `@log_execution` |
+
+### 구현하며 신경 쓴 점
+
+1. **계층 분리:** 파일을 읽고 쓰는 일(저장소), 규칙과 계산(서비스), 화면 입출력(CLI)을 서로 다른 파일로 나눴습니다. 저장 방식을 바꿔도 CLI는 고치지 않아도 됩니다.
+2. **데이터 안전:** 수정, 삭제, 가져오기는 파일 전체를 다시 써야 합니다. 쓰는 도중 프로그램이 멈추면 데이터가 깨질 수 있어서, 임시 파일에 먼저 쓰고 `os.replace`로 한 번에 교체하도록 만들었습니다.
+3. **한글 표 정렬:** 한글은 영문보다 화면에서 2칸을 차지합니다. `unicodedata`로 글자 폭을 계산해 한글이 섞여도 표의 줄이 맞습니다.
+4. **입력 오류 대응:** 날짜(`2024-13-40`), 금액(0 이하, 문자), 없는 카테고리 등 잘못된 입력은 프로그램이 멈추지 않고 안내 후 다시 묻습니다.
+5. **외부 라이브러리 없음:** `argparse`, `json`, `csv`, `heapq`, `collections`, `dataclasses` 등 표준 라이브러리만 사용했습니다.
+
+### 직접 확인한 내용
+
+| 확인 항목 | 결과 |
+|---|---|
+| 잘못된 날짜와 금액 입력 | 오류와 힌트가 나오고 다시 입력을 받음 |
+| 없는 거래 id 수정과 삭제 | 오류 메시지로 처리되고 프로그램은 정상 종료 |
+| 사용 중인 카테고리 삭제 | 삭제가 막히고 이유를 안내함 |
+| 예산 초과 | 경고와 초과 금액이 출력됨 |
+| CSV 가져오기 (정상 4행, 오류 2행) | 정상 4건만 저장되고 오류 행의 번호와 이유가 출력됨 |
+| 같은 CSV를 두 번 가져오기 | 중복 저장됨을 확인하고, 중복 거래는 `delete`로 정리함 (알려진 한계 참고) |
+| 종료 코드 | 정상 0, 오류 1 |
+
 
 ## 과제 요구사항 충족 현황
 
@@ -56,7 +92,7 @@ python -m budget_app list
 | 저장 파일 3개 이상 | `transactions`, `categories`, `budgets` |
 | 파일이 없을 때 자동 생성, 기본 카테고리 | 안 A 채택 (기본 카테고리 자동 생성) |
 | 목록과 검색은 제너레이터 스트리밍, 최신순 | 구현 |
-| 수정 방식을 문서에 고정 | 옵션 방식 (7번 항목 참고) |
+| 수정 방식을 문서에 고정 | 옵션 방식 (7. 설계 결정 참고) |
 | 사용 중인 카테고리 삭제 시 처리 | 삭제를 막음 |
 | 데코레이터 1개 이상 적용 | `handle_errors`, `log_execution` |
 | 스택트레이스 대신 원인과 힌트, 종료 코드 | 정상 0, 오류 1 |
@@ -131,8 +167,8 @@ python -m budget_app search -tag meal
 ### 수정과 삭제
 
 ```
-python -m budget_app update -id TX-000006 -amount 7000 -memo 수정테스트
-python -m budget_app delete -id TX-000006
+python -m budget_app update -id TX-000001 -amount 7000 -memo 수정테스트
+python -m budget_app delete -id TX-000001
 ```
 
 없는 id는 오류 메시지로 처리합니다.
