@@ -1,0 +1,7 @@
+﻿__pycache__/
+*.pyc
+*.tmp
+data/app.log
+export_*.csv
+x.csv
+test_export.csv
