@@ -58,3 +58,23 @@ def log_execution(func: Callable[..., Any]) -> Callable[..., Any]:
             write_log(data_dir, f"{func.__name__} | {status} | {elapsed:.3f}s")
 
     return wrapper
+
+
+def validate_args(**rules: Callable[[Any], Any]) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """명령 함수가 실행되기 전에 옵션 값을 검사하고 알맞은 형태로 바꿔 준다.
+
+    예: @validate_args(month=parse_month) 는 args.month 가 있을 때만 검사한다.
+    """
+
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(func)
+        def wrapper(args: Any, *rest: Any, **kwargs: Any) -> Any:
+            for name, check in rules.items():
+                value = getattr(args, name, None)
+                if value is not None:
+                    setattr(args, name, check(value))
+            return func(args, *rest, **kwargs)
+
+        return wrapper
+
+    return decorator

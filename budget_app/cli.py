@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from budget_app.backup import create_backup
-from budget_app.decorators import handle_errors, log_execution
+from budget_app.decorators import handle_errors, log_execution, validate_args
 from budget_app.formatter import format_summary, format_table
 from budget_app.recurring import RecurringService, parse_day
 from budget_app.services import (
@@ -20,6 +20,7 @@ from budget_app.validators import (
     parse_month,
     parse_tags,
     parse_type,
+    positive_int,
 )
 
 
@@ -177,9 +178,8 @@ def handle_add(args: argparse.Namespace) -> None:
 
 
 @log_execution
+@validate_args(limit=positive_int("limit"))
 def handle_list(args: argparse.Namespace) -> None:
-    if args.limit <= 0:
-        raise ValueError("limit은 1 이상의 정수여야 합니다.")
     rows = TransactionService(args.data_dir).latest(args.limit)
     if not rows:
         print("[안내] 저장된 거래가 없습니다. add로 먼저 추가하세요.")
@@ -188,15 +188,13 @@ def handle_list(args: argparse.Namespace) -> None:
 
 
 @log_execution
+@validate_args(date_from=parse_date, date_to=parse_date, type=parse_type)
 def handle_search(args: argparse.Namespace) -> None:
-    date_from = parse_date(args.date_from) if args.date_from else None
-    date_to = parse_date(args.date_to) if args.date_to else None
-    type_ = parse_type(args.type) if args.type else None
-    if date_from and date_to and date_from > date_to:
+    if args.date_from and args.date_to and args.date_from > args.date_to:
         raise ValueError("-from 날짜는 -to 날짜보다 늦을 수 없습니다.")
 
     rows = TransactionService(args.data_dir).search(
-        date_from, date_to, args.category, type_, args.query, args.tag
+        args.date_from, args.date_to, args.category, args.type, args.query, args.tag
     )
     if not rows:
         print("[안내] 조건에 맞는 거래가 없습니다.")
@@ -206,20 +204,17 @@ def handle_search(args: argparse.Namespace) -> None:
 
 
 @log_execution
+@validate_args(date=parse_date, type=parse_type, amount=parse_amount, tags=parse_tags)
 def handle_update(args: argparse.Namespace) -> None:
-    changes: dict[str, Any] = {}
-    if args.date is not None:
-        changes["date"] = parse_date(args.date)
-    if args.type is not None:
-        changes["type"] = parse_type(args.type)
-    if args.category is not None:
-        changes["category"] = args.category
-    if args.amount is not None:
-        changes["amount"] = parse_amount(args.amount)
-    if args.memo is not None:
-        changes["memo"] = args.memo
-    if args.tags is not None:
-        changes["tags"] = parse_tags(args.tags)
+    fields = {
+        "date": args.date,
+        "type": args.type,
+        "category": args.category,
+        "amount": args.amount,
+        "memo": args.memo,
+        "tags": args.tags,
+    }
+    changes: dict[str, Any] = {k: v for k, v in fields.items() if v is not None}
 
     t = TransactionService(args.data_dir).update(args.tx_id, changes)
     print(f"[수정 완료] id={t.id}")
@@ -245,38 +240,34 @@ def handle_delete(args: argparse.Namespace) -> None:
 
 
 @log_execution
+@validate_args(month=parse_month, amount=parse_amount)
 def handle_budget(args: argparse.Namespace) -> None:
-    month = parse_month(args.month)
     service = BudgetService(args.data_dir)
     if args.budget_action == "set":
-        amount = parse_amount(args.amount)
-        service.set(month, amount)
-        print(f"[저장 완료] {month} 예산 {amount:,}원")
+        service.set(args.month, args.amount)
+        print(f"[저장 완료] {args.month} 예산 {args.amount:,}원")
     else:
-        amount = service.get(month)
+        amount = service.get(args.month)
         if amount is None:
-            print(f"[안내] {month} 예산이 설정되지 않았습니다. budget set으로 설정하세요.")
+            print(f"[안내] {args.month} 예산이 설정되지 않았습니다. budget set으로 설정하세요.")
         else:
-            print(f"{month} 예산: {amount:,}원")
+            print(f"{args.month} 예산: {amount:,}원")
 
 
 @log_execution
+@validate_args(month=parse_month, top=positive_int("top"))
 def handle_summary(args: argparse.Namespace) -> None:
-    month = parse_month(args.month) if args.month else datetime.now().strftime("%Y-%m")
-    if args.top <= 0:
-        raise ValueError("top은 1 이상의 정수여야 합니다.")
+    month = args.month or datetime.now().strftime("%Y-%m")
     summary = SummaryService(args.data_dir).summarize(month, args.top)
     print(format_summary(summary))
 
 
 @log_execution
+@validate_args(month=parse_month, date_from=parse_date, date_to=parse_date)
 def handle_export(args: argparse.Namespace) -> None:
-    month = parse_month(args.month) if args.month else None
-    date_from = parse_date(args.date_from) if args.date_from else None
-    date_to = parse_date(args.date_to) if args.date_to else None
     path = Path(args.out)
     count = TransactionService(args.data_dir).export_csv(
-        path, month, date_from, date_to
+        path, args.month, args.date_from, args.date_to
     )
     print(f"[완료] {path} ({count} records)")
 
@@ -292,6 +283,7 @@ def handle_import(args: argparse.Namespace) -> None:
 
 
 @log_execution
+@validate_args(month=parse_month)
 def handle_recurring(args: argparse.Namespace) -> None:
     service = RecurringService(args.data_dir)
     action = args.recurring_action
@@ -328,9 +320,7 @@ def handle_recurring(args: argparse.Namespace) -> None:
         rule = service.remove(args.rule_id)
         print(f"[삭제 완료] id={rule.id}")
     else:
-        month = (
-            parse_month(args.month) if args.month else datetime.now().strftime("%Y-%m")
-        )
+        month = args.month or datetime.now().strftime("%Y-%m")
         result = service.apply(month)
         if result.created:
             print(format_table(result.created))

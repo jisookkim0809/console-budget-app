@@ -80,16 +80,17 @@ class TransactionService:
     ) -> Transaction:
         if category not in self.categories.load():
             raise ValueError(f"등록되지 않은 카테고리입니다: {category}")
-        t = Transaction(
-            id=self.next_id(),
-            type=type,
-            date=date,
-            amount=amount,
-            category=category,
-            memo=memo,
-            tags=tags,
-        )
-        self.repo.add(t)
+        with self.repo.lock():
+            t = Transaction(
+                id=self.next_id(),
+                type=type,
+                date=date,
+                amount=amount,
+                category=category,
+                memo=memo,
+                tags=tags,
+            )
+            self.repo.add(t)
         return t
 
     def get(self, tx_id: str) -> Transaction | None:
@@ -99,22 +100,26 @@ class TransactionService:
         return None
 
     def delete(self, tx_id: str) -> Transaction:
-        target = self.get(tx_id)
-        if target is None:
-            raise ValueError(f"존재하지 않는 거래 id입니다: {tx_id}")
-        self.repo.rewrite(t for t in self.repo.stream() if t.id != tx_id)
+        with self.repo.lock():
+            target = self.get(tx_id)
+            if target is None:
+                raise ValueError(f"존재하지 않는 거래 id입니다: {tx_id}")
+            self.repo.rewrite(t for t in self.repo.stream() if t.id != tx_id)
         return target
 
     def update(self, tx_id: str, changes: dict[str, Any]) -> Transaction:
-        target = self.get(tx_id)
-        if target is None:
-            raise ValueError(f"존재하지 않는 거래 id입니다: {tx_id}")
         if not changes:
             raise ValueError("수정할 항목이 없습니다. -amount, -memo 같은 옵션을 함께 지정하세요.")
         if "category" in changes and changes["category"] not in self.categories.load():
             raise ValueError(f"등록되지 않은 카테고리입니다: {changes['category']}")
-        updated = replace(target, **changes)
-        self.repo.rewrite(updated if t.id == tx_id else t for t in self.repo.stream())
+        with self.repo.lock():
+            target = self.get(tx_id)
+            if target is None:
+                raise ValueError(f"존재하지 않는 거래 id입니다: {tx_id}")
+            updated = replace(target, **changes)
+            self.repo.rewrite(
+                updated if t.id == tx_id else t for t in self.repo.stream()
+            )
         return updated
 
     def latest(self, limit: int) -> list[Transaction]:
@@ -169,6 +174,10 @@ class TransactionService:
         if not path.is_file():
             raise ValueError(f"CSV 파일을 찾을 수 없습니다: {path}")
 
+        with self.repo.lock():
+            return self._import_rows(path)
+
+    def _import_rows(self, path: Path) -> ImportResult:
         names = self.categories.load()
         next_num = int(self.next_id().split("-")[1])
         valid: list[Transaction] = []

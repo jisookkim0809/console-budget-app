@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import datetime
 
 
@@ -36,3 +37,12 @@ def parse_amount(text: str) -> int:
 
 def parse_tags(text: str) -> list[str]:
     return [tag.strip() for tag in text.split(",") if tag.strip()]
+
+
+def positive_int(label: str) -> Callable[[int], int]:
+    def check(value: int) -> int:
+        if value <= 0:
+            raise ValueError(f"{label}은 1 이상의 정수여야 합니다.")
+        return value
+
+    return check

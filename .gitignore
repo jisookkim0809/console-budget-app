@@ -6,3 +6,4 @@ export_*.csv
 x.csv
 test_export.csv
 backups/
+*.lock
